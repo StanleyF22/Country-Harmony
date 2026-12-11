@@ -1,0 +1,18 @@
+{
+  "name": "Country Harmony — SEWB Wellbeing Explorer",
+  "short_name": "Country Harmony",
+  "description": "Culturally grounded Social and Emotional Wellbeing (SEWB) explorer using ephemeral, zero-storage location and AR features compliant with the Australian Privacy Act 1988.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c1f1a",
+  "theme_color": "#0f2922",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

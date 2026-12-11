@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f2922" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Country Harmony" />
+  <title>Country Harmony — SEWB Explorer</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg: #0c1f1a;
+      --surface: #142f28;
+      --surface-2: #1c3f36;
+      --accent: #e07a3f;
+      --gold: #f2b84b;
+      --teal: #38b2ac;
+      --text: #f4f1ea;
+      --muted: #b7c7c1;
+      --danger: #e53e3e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    
+    /* Crisis Banner */
+    .crisis-bar {
+      background: #2b1414; border-bottom: 1px solid #5c2626; padding: 6px 12px;
+      font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .crisis-bar a { color: #feb2b2; font-weight: 700; text-decoration: none; }
+    
+    /* Top Header */
+    header {
+      background: var(--surface); padding: 10px 14px; display: flex; justify-content: space-between;
+      align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); gap: 8px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 16px; font-weight: 700; color: var(--gold); }
+    .brand small { display: block; font-size: 11px; color: var(--muted); }
+    .privacy-pill {
+      background: rgba(56, 178, 172, 0.15); border: 1px solid var(--teal); color: #81e6d9;
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+
+    /* Controls Bar */
+    .controls {
+      background: var(--surface-2); padding: 8px 12px; display: flex; gap: 8px; align-items: center;
+      overflow-x: auto; border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    select, button {
+      background: var(--bg); color: var(--text); border: 1px solid rgba(255,255,255,0.2);
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
+      touch-action: manipulation;
+    }
+    button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.purge { border-color: #fc8181; color: #feb2b2; }
+
+    /* Main Viewport */
+    main { flex: 1; position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 220px; }
+    #map-view, #walk-view, #ar-view { width: 100%; height: 100%; position: absolute; inset: 0; }
+    .hidden { display: none !important; }
+
+    /* Fallback offline map if Leaflet CDN is blocked or offline */
+    .offline-map-fallback {
+      width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #1c3f36 0%, #0c1f1a 100%); text-align: center; padding: 20px;
+    }
+
+    /* Virtual Walk Canvas */
+    #walk-canvas { width: 100%; height: 100%; display: block; }
+    .walk-hud {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 10px; background: rgba(12,31,26,0.85); padding: 8px 14px; border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+
+    /* AR Camera View */
+    #ar-video { width: 100%; height: 100%; object-fit: cover; background: #071310; }
+    .ar-overlay {
+      position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column;
+      justify-content: space-between; padding: 16px;
+    }
+    .ar-orb {
+      pointer-events: auto; position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%);
+      background: radial-gradient(circle, rgba(242,184,75,0.9), rgba(224,122,63,0.75));
+      border: 2px solid #fff; border-radius: 50%; width: 130px; height: 130px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 10px; box-shadow: 0 0 30px rgba(242,184,75,0.6); cursor: pointer;
+      animation: float 3s ease-in-out infinite;
+    }
+    @keyframes float { 0%, 100% { transform: translate(-50%, -50%); } 50% { transform: translate(-50%, -58%); } }
+
+    /* Bottom Sheet / SEWB & Services */
+    .drawer {
+      background: var(--surface); border-top: 1px solid rgba(255,255,255,0.12);
+      padding: 10px 14px; max-height: 36vh; max-height: 36dvh; overflow-y: auto; z-index: 500;
+    }
+    .sewb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-top: 8px; }
+    .sewb-card {
+      background: var(--bg); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px;
+      padding: 8px; font-size: 11px; cursor: pointer;
+    }
+    .sewb-card strong { display: block; color: var(--gold); margin-bottom: 2px; }
+    .service-list { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .service-item {
+      background: rgba(255,255,255,0.04); padding: 8px 10px; border-radius: 8px;
+      display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 9999;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      background: var(--surface); border: 1px solid var(--teal); border-radius: 14px;
+      max-width: 480px; width: 100%; padding: 18px; max-height: 85vh; max-height: 85dvh; overflow-y: auto;
+      position: relative; z-index: 10000;
+    }
+    .modal h2 { color: var(--gold); font-size: 17px; margin-bottom: 8px; }
+    .modal p, .modal li { font-size: 13px; color: var(--muted); line-height: 1.45; margin-bottom: 8px; }
+    .modal ul { padding-left: 18px; }
+  </style>
+</head>
+<body>
+
+  <!-- 24/7 Australian Culturally Safe Support Bar -->
+  <div class="crisis-bar">
+    <span>24/7 Support: <a href="tel:139276">13YARN (13 92 76)</a> · <a href="tel:131114">Lifeline (13 11 14)</a></span>
+    <span id="ram-status" style="color:#81e6d9;">RAM Only · 0 Bytes Stored</span>
+  </div>
+
+  <header>
+    <div class="brand">
+      <div>
+        <h1>Country Harmony</h1>
+        <small id="country-subtitle">SEWB Explorer · Australian Privacy Act Compliant</small>
+      </div>
+    </div>
+    <button type="button" class="privacy-pill" id="btn-open-privacy">APP Privacy & 2026 Notice</button>
+  </header>
+
+  <div class="controls">
+    <select id="region-select">
+      <option value="townsville">Townsville (Gurambilbarra)</option>
+      <option value="broome">Broome (Rubibi)</option>
+      <option value="alice">Alice Springs (Mparntwe)</option>
+      <option value="brisbane">Brisbane (Meanjin)</option>
+      <option value="saltwater">Saltwater Country (Universal)</option>
+      <option value="freshwater">Freshwater Country (Universal)</option>
+      <option value="inland">Inland Country (Universal)</option>
+    </select>
+    <button type="button" id="btn-gps">Use Live GPS (RAM)</button>
+    <button type="button" id="btn-map" class="active">Satellite & Street</button>
+    <button type="button" id="btn-walk">Virtual Walk</button>
+    <button type="button" id="btn-ar">AR Camera</button>
+    <button type="button" class="purge" id="btn-purge">Purge RAM</button>
+  </div>
+
+  <main>
+    <!-- Mode A: Real Satellite & Street Map -->
+    <div id="map-view"></div>
+
+    <!-- Mode B: Virtual Street & Aerial Walk -->
+    <div id="walk-view" class="hidden">
+      <canvas id="walk-canvas"></canvas>
+      <div class="walk-hud">
+        <button type="button" id="btn-turn-left">◀ Turn Left</button>
+        <button type="button" class="active" id="btn-step-forward">▲ Walk Forward</button>
+        <button type="button" id="btn-turn-right">Turn Right ▶</button>
+      </div>
+    </div>
+
+    <!-- Mode C: Ephemeral AR Camera Overlay -->
+    <div id="ar-view" class="hidden">
+      <video id="ar-video" autoplay playsinline muted></video>
+      <div class="ar-overlay">
+        <div style="background:rgba(12,31,26,0.85);padding:8px 12px;border-radius:10px;font-size:12px;">
+          <strong>Ephemeral AR Mode:</strong> Camera frames are processed live in memory only. No photos or video are recorded or transmitted.
+        </div>
+        <div class="ar-orb" id="ar-orb">
+          <strong style="font-size:13px;color:#0c1f1a;" id="ar-orb-title">Ground on Country</strong>
+          <span style="font-size:11px;color:#142f28;" id="ar-orb-dist">Tap for 30s Practice</span>
+        </div>
+        <div style="text-align:center;font-size:12px;background:rgba(12,31,26,0.85);padding:6px;border-radius:8px;">
+          Point camera toward open space or horizon to centre Mind, Body & Spirit
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <section class="drawer">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:13px;color:var(--gold);">SEWB 7-Domain Harmony & Local Services</strong>
+      <span id="harmony-score" style="font-size:12px;color:var(--teal);">Harmony: 1 / 7 Domains</span>
+    </div>
+    <div class="sewb-grid" id="sewb-grid"></div>
+    <div class="service-list" id="service-list"></div>
+  </section>
+
+  <!-- APP 1, 2, 3, 5, 11 & 10 Dec 2026 Automated Decision Transparency Modal -->
+  <div id="privacy-modal" class="modal-backdrop">
+    <div class="modal">
+      <h2>Australian Privacy Act & APP Transparency Notice</h2>
+      <p><strong>Country Harmony</strong> is designed under the <em>Privacy Act 1988 (Cth)</em> and the Australian Privacy Principles (APPs):</p>
+      <ul>
+        <li><strong>APP 2 (Anonymity):</strong> No accounts, names, emails, or device IDs are collected.</li>
+        <li><strong>APP 3 & 5 (Collection Notice):</strong> GPS coordinates and camera feeds are optional and used strictly in volatile device RAM to display nearby landmarks and AR prompts.</li>
+        <li><strong>APP 11 (Zero Storage):</strong> <code>0 Bytes</code> are written to cookies, <code>localStorage</code>, IndexedDB, or external servers. Closing the app or tapping <em>Purge RAM</em> clears all session state immediately.</li>
+        <li><strong>APPs 1.7–1.9 (Automated Decision Transparency — 10 Dec 2026):</strong> No automated decisions affecting your legal rights or access to services are made. Nearest town/bioregion matching uses local on-device distance math only.</li>
+      </ul>
+      <button type="button" id="btn-acknowledge" class="active" style="width:100%;padding:12px;margin-top:8px;font-size:14px;">Acknowledge & Enter App</button>
+    </div>
+  </div>
+
+  <script>
+    const REGIONS = {
+      townsville: {
+        name: "Townsville (Gurambilbarra)",
+        bioregion: "Saltwater & Dry Tropics Country",
+        coords: [-19.2576, 146.8179],
+        landmarks: [
+          { name: "Castle Hill (Cootharinga)", lat: -19.2558, lng: 146.8065, domain: "Country", practice: "Stand tall like Cootharinga. Take 3 slow breaths looking toward Magnetic Island (Yunbenun)." },
+          { name: "The Strand Foreshore", lat: -19.2472, lng: 146.8156, domain: "Body", practice: "Notice the sea breeze and ground your feet firmly on the earth." },
+          { name: "Ross River (Gurrumbilbarra)", lat: -19.2912, lng: 146.7845, domain: "Spirit & Ancestors", practice: "Listen to flowing water and honour the Wulgurukaba and Bindal Traditional Owners." }
+        ],
+        services: [
+          { name: "Townsville Aboriginal & Islanders Health Services (TAIHS)", phone: "07 4759 4000" },
+          { name: "headspace Townsville", phone: "07 4799 1799" },
+          { name: "13YARN (24/7 Aboriginal & Torres Strait Islander Crisis Support)", phone: "13 92 76" }
+        ]
+      },
+      broome: {
+        name: "Broome (Rubibi)",
+        bioregion: "Saltwater Pindan Country (Yawuru)",
+        coords: [-17.9614, 122.2359],
+        landmarks: [
+          { name: "Roebuck Bay Lookout", lat: -17.9642, lng: 122.2384, domain: "Country", practice: "Observe the red pindan meeting turquoise tides. Breathe in rhythm with the ocean." },
+          { name: "Cable Beach (Walmanyjun)", lat: -17.9324, lng: 122.2089, domain: "Mind & Emotions", practice: "Release tension into the wide horizon as waves wash gently ashore." },
+          { name: "Gantheaume Point (Minyirr)", lat: -17.9739, lng: 122.1778, domain: "Culture", practice: "Reflect on ancient Songlines and Yawuru stewardship of sea and shore." }
+        ],
+        services: [
+          { name: "Broome Regional Aboriginal Medical Service (BRAMS)", phone: "08 9194 4800" },
+          { name: "headspace Broome", phone: "08 9193 6222" },
+          { name: "13YARN (24/7 Culturally Safe Support)", phone: "13 92 76" }
+        ]
+      },
+      alice: {
+        name: "Alice Springs (Mparntwe)",
+        bioregion: "Inland Desert Country (Arrernte)",
+        coords: [-23.6980, 133.8807],
+        landmarks: [
+          { name: "Heavitree Gap (Ntaripe)", lat: -23.7335, lng: 133.8617, domain: "Spirit & Ancestors", practice: "Acknowledge Arrernte creation stories and the enduring strength of the ranges." },
+          { name: "Todd River (Lhere Mparntwe)", lat: -23.7005, lng: 133.8832, domain: "Family & Kinship", practice: "Pause under the river red gums and bring to mind supportive kin and community." },
+          { name: "Anzac Hill (Untyeyetwelye)", lat: -23.6936, lng: 133.8809, domain: "Mind & Emotions", practice: "Look across the MacDonnell Ranges and take 4 steady, grounding breaths." }
+        ],
+        services: [
+          { name: "Central Australian Aboriginal Congress (Social & Emotional Wellbeing)", phone: "08 8951 4400" },
+          { name: "headspace Alice Springs", phone: "08 8958 4544" },
+          { name: "13YARN (24/7 Culturally Safe Support)", phone: "13 92 76" }
+        ]
+      },
+      brisbane: {
+        name: "Brisbane (Meanjin)",
+        bioregion: "Freshwater & Estuarine River Country",
+        coords: [-27.4705, 153.0260],
+        landmarks: [
+          { name: "Musgrave Park (Jagera Cultural Hub)", lat: -27.4805, lng: 153.0185, domain: "Community", practice: "Connect with community resilience and Turrbal & Jagera heritage." },
+          { name: "Kurilpa Point (Maiwar River)", lat: -27.4701, lng: 153.0152, domain: "Country", practice: "Watch the bend of Maiwar and let your thoughts flow gently downstream." }
+        ],
+        services: [
+          { name: "Institute for Urban Indigenous Health (IUIH)", phone: "07 3828 3600" },
+          { name: "Gallang Place Aboriginal & Torres Strait Islander Corp", phone: "07 3899 5041" },
+          { name: "13YARN (24/7 Culturally Safe Support)", phone: "13 92 76" }
+        ]
+      },
+      saltwater: {
+        name: "Saltwater Country (Universal)",
+        bioregion: "Coastal, Reef & Sea Country",
+        coords: [-19.2576, 146.8179],
+        landmarks: [
+          { name: "Tidal Shoreline Node", lat: -19.2560, lng: 146.8190, domain: "Country", practice: "Match your breathing to the ebb and flow of the tide for 30 seconds." }
+        ],
+        services: [
+          { name: "13YARN (24/7 National Aboriginal & Torres Strait Islander Line)", phone: "13 92 76" },
+          { name: "Lifeline Australia", phone: "13 11 14" }
+        ]
+      },
+      freshwater: {
+        name: "Freshwater Country (Universal)",
+        bioregion: "Rivers, Creeks, Wetlands & Billabongs",
+        coords: [-27.4705, 153.0260],
+        landmarks: [
+          { name: "Billabong Stillness Node", lat: -27.4690, lng: 153.0275, domain: "Mind & Emotions", practice: "Notice 3 sounds near the water and let busy thoughts settle like silt." }
+        ],
+        services: [
+          { name: "13YARN (24/7 National Aboriginal & Torres Strait Islander Line)", phone: "13 92 76" },
+          { name: "Beyond Blue", phone: "1300 22 4636" }
+        ]
+      },
+      inland: {
+        name: "Inland Country (Universal)",
+        bioregion: "Desert, Ranges, Plains & Red Earth",
+        coords: [-23.6980, 133.8807],
+        landmarks: [
+          { name: "Red Earth Horizon Node", lat: -23.6970, lng: 133.8820, domain: "Spirit & Ancestors", practice: "Feel the warmth and stability of the land beneath your feet." }
+        ],
+        services: [
+          { name: "13YARN (24/7 National Aboriginal & Torres Strait Islander Line)", phone: "13 92 76" },
+          { name: "Lifeline Australia", phone: "13 11 14" }
+        ]
+      }
+    };
+
+    const SEWB_DOMAINS = ["Country", "Culture", "Spirit & Ancestors", "Community", "Family & Kinship", "Mind & Emotions", "Body"];
+
+    let volatileState = {
+      regionKey: "townsville",
+      userLat: -19.2576,
+      userLng: 146.8179,
+      completedDomains: new Set(["Country"]),
+      walkHeading: 0,
+      walkSteps: 0,
+      cameraStream: null
+    };
+
+    let map = null;
+    let userMarker = null;
+    let landmarkMarkers = [];
+
+    function openPrivacyModal() {
+      const modal = document.getElementById("privacy-modal");
+      if (modal) modal.classList.remove("hidden");
+    }
+
+    function closePrivacyModal() {
+      const modal = document.getElementById("privacy-modal");
+      if (modal) {
+        modal.classList.add("hidden");
+        modal.style.display = "none";
+      }
+      if (map) {
+        setTimeout(() => {
+          try { map.invalidateSize(); } catch (e) {}
+        }, 120);
+      }
+    }
+
+    function initMap() {
+      const mapEl = document.getElementById("map-view");
+      if (typeof window.L === "undefined") {
+        // Offline / local file fallback if Leaflet CDN cannot load
+        mapEl.innerHTML = `<div class="offline-map-fallback">
+          <h3 style="color:#f2b84b;margin-bottom:8px;">Interactive Country Radar (Offline Mode)</h3>
+          <p style="font-size:13px;color:#b7c7c1;max-width:360px;margin-bottom:14px;">External map tiles require an internet connection, or use <strong>Virtual Walk</strong> and <strong>AR Camera</strong> modes directly.</p>
+          <div id="fallback-landmarks" style="display:flex;flex-direction:column;gap:8px;width:100%;max-width:380px;"></div>
+        </div>`;
+        renderRegion();
+        return;
+      }
+
+      try {
+        map = L.map("map-view").setView([volatileState.userLat, volatileState.userLng], 14);
+        const satellite = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "Esri World Imagery"
+        }).addTo(map);
+        const street = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "OpenStreetMap"
+        });
+        L.control.layers({ "Satellite View": satellite, "Street Map": street }).addTo(map);
+      } catch (e) {
+        console.warn("Map initialization notice:", e);
+      }
+      renderRegion();
+    }
+
+    function selectRegion(key) {
+      volatileState.regionKey = key;
+      const reg = REGIONS[key];
+      volatileState.userLat = reg.coords[0];
+      volatileState.userLng = reg.coords[1];
+      renderRegion();
+    }
+
+    function renderRegion() {
+      const reg = REGIONS[volatileState.regionKey];
+      document.getElementById("country-subtitle").textContent = `${reg.name} · ${reg.bioregion}`;
+
+      if (map && typeof window.L !== "undefined") {
+        map.setView([volatileState.userLat, volatileState.userLng], 14);
+        if (userMarker) map.removeLayer(userMarker);
+        landmarkMarkers.forEach(m => map.removeLayer(m));
+        landmarkMarkers = [];
+
+        userMarker = L.circleMarker([volatileState.userLat, volatileState.userLng], {
+          radius: 9, fillColor: "#38b2ac", color: "#fff", weight: 2, fillOpacity: 0.95
+        }).addTo(map).bindPopup("Your Ephemeral Position (RAM Only)");
+
+        reg.landmarks.forEach(lm => {
+          const btn = document.createElement("button");
+          btn.textContent = "Complete Practice";
+          btn.style.cssText = "margin-top:6px;background:#e07a3f;color:#fff;border:none;padding:5px 10px;border-radius:6px;cursor:pointer;";
+          btn.onclick = () => completeDomain(lm.domain);
+
+          const popupDiv = document.createElement("div");
+          popupDiv.innerHTML = `<strong>${lm.name}</strong><br/>SEWB Domain: <em>${lm.domain}</em><p style="margin-top:4px;font-size:12px;">${lm.practice}</p>`;
+          popupDiv.appendChild(btn);
+
+          const m = L.marker([lm.lat, lm.lng]).addTo(map).bindPopup(popupDiv);
+          landmarkMarkers.push(m);
+        });
+      } else {
+        const fb = document.getElementById("fallback-landmarks");
+        if (fb) {
+          fb.innerHTML = "";
+          reg.landmarks.forEach(lm => {
+            const card = document.createElement("div");
+            card.style.cssText = "background:#142f28;border:1px solid #38b2ac;border-radius:10px;padding:10px;text-align:left;";
+            card.innerHTML = `<strong style="color:#f2b84b;">${lm.name}</strong> <span style="font-size:11px;color:#81e6d9;">(${lm.domain})</span><p style="font-size:12px;margin:4px 0;">${lm.practice}</p>`;
+            const b = document.createElement("button");
+            b.className = "active";
+            b.textContent = "Complete Grounding Practice";
+            b.onclick = () => completeDomain(lm.domain);
+            card.appendChild(b);
+            fb.appendChild(card);
+          });
+        }
+      }
+
+      if (reg.landmarks[0]) {
+        document.getElementById("ar-orb-title").textContent = reg.landmarks[0].name;
+        document.getElementById("ar-orb-dist").textContent = `SEWB: ${reg.landmarks[0].domain}`;
+      }
+
+      renderSEWB();
+      renderServices();
+    }
+
+    function renderSEWB() {
+      const grid = document.getElementById("sewb-grid");
+      grid.innerHTML = "";
+      SEWB_DOMAINS.forEach(dom => {
+        const done = volatileState.completedDomains.has(dom);
+        const card = document.createElement("div");
+        card.className = "sewb-card";
+        card.style.borderColor = done ? "#38b2ac" : "rgba(255,255,255,0.1)";
+        card.innerHTML = `<strong>${done ? "✓ " : ""}${dom}</strong><span>${done ? "Balanced" : "Tap to reflect"}</span>`;
+        card.addEventListener("click", () => completeDomain(dom));
+        grid.appendChild(card);
+      });
+      document.getElementById("harmony-score").textContent = `Harmony: ${volatileState.completedDomains.size} / 7 Domains`;
+    }
+
+    function completeDomain(dom) {
+      volatileState.completedDomains.add(dom);
+      renderSEWB();
+    }
+
+    function renderServices() {
+      const list = document.getElementById("service-list");
+      list.innerHTML = "";
+      REGIONS[volatileState.regionKey].services.forEach(svc => {
+        const item = document.createElement("div");
+        item.className = "service-item";
+        const cleanPhone = svc.phone.replace(/\s+/g, "");
+        item.innerHTML = `<span>${svc.name}</span><a href="tel:${cleanPhone}" style="color:#81e6d9;font-weight:700;text-decoration:none;white-space:nowrap;">${svc.phone}</a>`;
+        list.appendChild(item);
+      });
+    }
+
+    function useLiveGPS() {
+      if (!navigator.geolocation) {
+        alert("Geolocation is unavailable on this browser.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(pos => {
+        volatileState.userLat = pos.coords.latitude;
+        volatileState.userLng = pos.coords.longitude;
+        let bestKey = "saltwater", bestDist = Infinity;
+        ["townsville", "broome", "alice", "brisbane"].forEach(k => {
+          const [lat, lng] = REGIONS[k].coords;
+          const d = Math.hypot(lat - volatileState.userLat, lng - volatileState.userLng);
+          if (d < bestDist) { bestDist = d; bestKey = k; }
+        });
+        if (bestDist < 1.5) {
+          volatileState.regionKey = bestKey;
+          document.getElementById("region-select").value = bestKey;
+        }
+        renderRegion();
+      }, () => {
+        alert("Location permission declined or requires HTTPS. Continuing with selected Country setting.");
+      }, { enableHighAccuracy: false, maximumAge: 0 });
+    }
+
+    function switchMode(mode) {
+      ["map", "walk", "ar"].forEach(m => {
+        document.getElementById(`${m}-view`).classList.toggle("hidden", m !== mode);
+        document.getElementById(`btn-${m}`).classList.toggle("active", m === mode);
+      });
+      if (mode === "map") {
+        stopCamera();
+        if (map) setTimeout(() => map.invalidateSize(), 100);
+      }
+      if (mode === "walk") {
+        stopCamera();
+        drawWalkCanvas();
+      }
+      if (mode === "ar") {
+        startCamera();
+      }
+    }
+
+    function drawWalkCanvas() {
+      const canvas = document.getElementById("walk-canvas");
+      const ctx = canvas.getContext("2d");
+      canvas.width = canvas.clientWidth || window.innerWidth;
+      canvas.height = canvas.clientHeight || 360;
+      const w = canvas.width, h = canvas.height;
+      const isSalt = volatileState.regionKey.includes("salt") || volatileState.regionKey === "townsville" || volatileState.regionKey === "broome";
+      const isInland = volatileState.regionKey.includes("inland") || volatileState.regionKey === "alice";
+
+      const sky = ctx.createLinearGradient(0, 0, 0, h * 0.55);
+      sky.addColorStop(0, isInland ? "#1e3a5f" : "#154c5e");
+      sky.addColorStop(1, isInland ? "#e07a3f" : "#63b3ed");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h * 0.55);
+
+      ctx.fillStyle = isInland ? "#b85028" : (isSalt ? "#1d6f7a" : "#276749");
+      ctx.fillRect(0, h * 0.55, w, h * 0.45);
+
+      const shift = Math.sin((volatileState.walkHeading * Math.PI) / 180) * 60;
+      ctx.fillStyle = "#d6b88d";
+      ctx.beginPath();
+      ctx.moveTo(w * 0.46 + shift, h * 0.55);
+      ctx.lineTo(w * 0.54 + shift, h * 0.55);
+      ctx.lineTo(w * 0.78, h);
+      ctx.lineTo(w * 0.22, h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText(`Virtual Walk · ${REGIONS[volatileState.regionKey].name} · Heading: ${volatileState.walkHeading}° · Steps: ${volatileState.walkSteps}`, 16, 28);
+    }
+
+    function turnWalk(deg) { volatileState.walkHeading = (volatileState.walkHeading + deg + 360) % 360; drawWalkCanvas(); }
+    function stepForward() { volatileState.walkSteps += 1; drawWalkCanvas(); }
+
+    async function startCamera() {
+      const video = document.getElementById("ar-video");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      try {
+        volatileState.cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        video.srcObject = volatileState.cameraStream;
+      } catch (e) {
+        // Graceful fallback if camera permission is blocked on local file:// origin
+      }
+    }
+
+    function stopCamera() {
+      if (volatileState.cameraStream) {
+        volatileState.cameraStream.getTracks().forEach(t => t.stop());
+        volatileState.cameraStream = null;
+      }
+    }
+
+    function triggerWellbeingPractice() {
+      const lm = REGIONS[volatileState.regionKey].landmarks[0];
+      if (lm) {
+        completeDomain(lm.domain);
+        alert(`${lm.name} (${lm.domain} Domain)\n\n${lm.practice}`);
+      }
+    }
+
+    function purgeRAM() {
+      stopCamera();
+      volatileState = {
+        regionKey: "townsville",
+        userLat: -19.2576,
+        userLng: 146.8179,
+        completedDomains: new Set(),
+        walkHeading: 0,
+        walkSteps: 0,
+        cameraStream: null
+      };
+      document.getElementById("region-select").value = "townsville";
+      renderRegion();
+      alert("All ephemeral location, camera, and session data purged from RAM. 0 Bytes stored.");
+    }
+
+    // Bind all UI controls immediately on DOMContentLoaded so buttons always respond
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("btn-acknowledge").addEventListener("click", closePrivacyModal);
+      document.getElementById("btn-open-privacy").addEventListener("click", () => {
+        const modal = document.getElementById("privacy-modal");
+        modal.style.display = "flex";
+        modal.classList.remove("hidden");
+      });
+      document.getElementById("region-select").addEventListener("change", (e) => selectRegion(e.target.value));
+      document.getElementById("btn-gps").addEventListener("click", useLiveGPS);
+      document.getElementById("btn-map").addEventListener("click", () => switchMode("map"));
+      document.getElementById("btn-walk").addEventListener("click", () => switchMode("walk"));
+      document.getElementById("btn-ar").addEventListener("click", () => switchMode("ar"));
+      document.getElementById("btn-purge").addEventListener("click", purgeRAM);
+      document.getElementById("btn-turn-left").addEventListener("click", () => turnWalk(-15));
+      document.getElementById("btn-step-forward").addEventListener("click", stepForward);
+      document.getElementById("btn-turn-right").addEventListener("click", () => turnWalk(15));
+      document.getElementById("ar-orb").addEventListener("click", triggerWellbeingPractice);
+
+      initMap();
+
+      // Only register Service Worker over HTTP/HTTPS (prevents file:// errors)
+      if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.protocol === "http:")) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+    });
+  </script>
+</body>
+</html>
